@@ -61,31 +61,47 @@ function here(){
   const w=all.find(x=>x.d.date+x.r.id===rid)||all.find(x=>x.r.plan.go&&!x.r.plan.end)||all.find(x=>x.d.date===today()&&!x.r.plan.end&&new Date().getHours()<12)||all.find(x=>x.d.date>today())||all[0];return lineup(w.d,w.r)}
 
 // ---- מפה ----
-let mapOn=false,MV=null,mapSel='',mapErr='',mapBusy='';const imgs=new Map(),IMG=640;
+let mapOn=false,MV=null,mapSel='',mapErr='',mapBusy='';const imgs=new Map();
 const wx=(lng,z)=>(lng+180)/360*256*2**z,wy=(lat,z)=>{const s=Math.sin(lat*Math.PI/180);return(.5-Math.log((1+s)/(1-s))/(4*Math.PI))*256*2**z};
 const unx=(x,z)=>x/(256*2**z)*360-180,uny=(y,z)=>{const n=Math.PI*(1-2*y/(256*2**z));return 180/Math.PI*Math.atan(Math.sinh(n))};
 // נקודות בלי מיקום מדויק מפוזרות סביב מרכז העיר כדי שלא יסתירו זו את זו
-function pins(L){const seen={};return L.list.map((s,i)=>{if(!s.n.p)return null;let[lat,lng]=s.n.p;const k=lat.toFixed(4)+lng.toFixed(4),n=seen[k]=(seen[k]||0)+1,far=s.n.q!=='exact';if(n>1||far){const t=n*2.4,d=(far?.006:.0004)*Math.sqrt(n);lat+=d*Math.sin(t);lng+=d*Math.cos(t)}return{s,i,lat,lng,far}}).filter(Boolean)}
-function fit(L,only){const p=pins(L).filter(x=>!only||x.s.id===only);if(!p.length)return{lat:32,lng:34.9,z:8};const a=p.map(x=>x.lat),b=p.map(x=>x.lng),la=[Math.min(...a),Math.max(...a)],lo=[Math.min(...b),Math.max(...b)];let z=only?15:14;while(z>7&&!only&&(wx(lo[1],z)-wx(lo[0],z)>540||wy(la[0],z)-wy(la[1],z)>520))z--;return{lat:uny((wy(la[0],z)+wy(la[1],z))/2,z),lng:(lo[0]+lo[1])/2,z}}
-// מיקום הסימונים באחוזים. סימונים צפופים נדחפים מעט זה מזה כדי שאפשר יהיה לקרוא וללחוץ
-function place(L){const z=MV.z,cx=wx(MV.lng,z),cy=wy(MV.lat,z),a=pins(L).map(p=>({...p,x:(wx(p.lng,z)-cx)/IMG*100+50,y:(wy(p.lat,z)-cy)/IMG*100+50})).filter(p=>p.x>1&&p.x<99&&p.y>1&&p.y<97),M=8.4;
-  for(let k=0;k<60;k++){let hit=false;for(let i=0;i<a.length;i++)for(let j=i+1;j<a.length;j++){let dx=a[j].x-a[i].x,dy=a[j].y-a[i].y,d=Math.hypot(dx,dy);if(d>=M)continue;if(d<.01){dx=Math.cos(j);dy=Math.sin(j);d=1}const f=(M-Math.hypot(a[j].x-a[i].x,a[j].y-a[i].y))/2/d;a[i].x-=dx*f;a[i].y-=dy*f;a[j].x+=dx*f;a[j].y+=dy*f;hit=true}for(const p of a){p.x=Math.min(95,Math.max(5,p.x));p.y=Math.min(92,Math.max(5,p.y))}if(!hit)break}
-  return a}
-const mapKey=L=>[L.d.date,L.r.id,MV.lat.toFixed(5),MV.lng.toFixed(5),MV.z,L.home,END,L.nodes.map(n=>n.id).join()].join('|');
+function pins(L){const seen={};return L.list.map((s,i)=>{if(!s.n.p)return null;let[lat,lng]=s.n.p;const k=lat.toFixed(4)+lng.toFixed(4),n=seen[k]=(seen[k]||0)+1,far=s.n.q!=='exact';if(n>1||far){const t=n*2.4,d=(far?.006:.0002)*Math.sqrt(n);lat+=d*Math.sin(t);lng+=d*Math.cos(t)}return{s,i,lat,lng,far}}).filter(Boolean)}
+// גודל התמונה מגוגל (עד 640 פיקסלים) לפי צורת המפה במסך
+const boxW=()=>mapFull?innerWidth:Math.min(innerWidth-32,680),dims=()=>{const r=mapFull?innerWidth/innerHeight:.8;return r<1?{w:Math.round(640*r),h:640}:{w:640,h:Math.round(640/r)}};
+function fit(L,only){const p=pins(L).filter(x=>!only||x.s.id===only);if(!p.length)return{lat:32,lng:34.9,z:8};const{w,h}=dims(),a=p.map(x=>x.lat),b=p.map(x=>x.lng),la=[Math.min(...a),Math.max(...a)],lo=[Math.min(...b),Math.max(...b)];let z=only?17:15;while(z>7&&!only&&(wx(lo[1],z)-wx(lo[0],z)>w-90||wy(la[0],z)-wy(la[1],z)>h-120))z--;return{lat:uny((wy(la[0],z)+wy(la[1],z))/2,z),lng:(lo[0]+lo[1])/2,z}}
+// סימונים צפופים נדחפים מעט זה מזה כדי שאפשר יהיה לקרוא וללחוץ
+function place(L){const{w,h}=dims(),z=MV.z,cx=wx(MV.lng,z),cy=wy(MV.lat,z),a=pins(L).map(p=>({...p,x:wx(p.lng,z)-cx+w/2,y:wy(p.lat,z)-cy+h/2})).filter(p=>p.x>2&&p.x<w-2&&p.y>2&&p.y<h-2),M=31*w/boxW(),e=M/2;
+  for(let k=0;k<80;k++){let hit=false;for(let i=0;i<a.length;i++)for(let j=i+1;j<a.length;j++){let dx=a[j].x-a[i].x,dy=a[j].y-a[i].y,d=Math.hypot(dx,dy);if(d>=M)continue;const f=(M-d)/2;if(d<.01){dx=Math.cos(j);dy=Math.sin(j);d=1}a[i].x-=dx/d*f;a[i].y-=dy/d*f;a[j].x+=dx/d*f;a[j].y+=dy/d*f;hit=true}for(const p of a){p.x=Math.min(w-e,Math.max(e,p.x));p.y=Math.min(h-e*1.6,Math.max(e,p.y))}if(!hit)break}
+  return a.map(p=>({...p,x:p.x/w*100,y:p.y/h*100}))}
+const mapKey=L=>{const{w,h}=dims();return[L.d.date,L.r.id,MV.lat.toFixed(5),MV.lng.toFixed(5),MV.z,w,h,L.home,END,L.nodes.map(n=>n.id).join()].join('|')};
+let mapFull=false,last=null,mapT=0;
+// התמונה האחרונה נשארת על המסך, מוזזת ומוגדלת, עד שהחדשה מגיעה
+function under(v){const{w,h}=dims(),k=2**(MV.z-v.z),x=(wx(v.lng,MV.z)-wx(MV.lng,MV.z)+w/2-v.w*k/2)/w*100,y=(wy(v.lat,MV.z)-wy(MV.lat,MV.z)+h/2-v.h*k/2)/h*100;return `left:${x}%;top:${y}%;width:${v.w*k/w*100}%;height:${v.h*k/h*100}%`}
 function mapV(L){
-  const id=L.d.date+L.r.id;if(!MV||MV.id!==id){MV={id,...fit(L)};mapSel=''}
-  const k=mapKey(L),im=imgs.get(k),now=L.list.find(s=>!s.m?.st),sel=L.list.find(s=>s.id===mapSel),n=sel?L.list.indexOf(sel)+1:0,far=pins(L).filter(p=>p.far).length;
-  if(!im&&mapBusy!==k&&!mapErr)setTimeout(()=>mapLoad(L,k),0);
-  return `<section class="mapbox"><div class="map" id="map">${im?`<img src="data:image/jpeg;base64,${im}" alt="מפת הקו" draggable="false">`:`<p>${esc(mapErr||'טוען מפה…')}</p>`}${place(L).map(p=>`<button class="pin ${p.s.m?.st?'dn':p.s===now&&L.pl.go?'nx':''} ${p.far?'far':''} ${p.s.id===mapSel?'sel':''}" style="left:${p.x.toFixed(2)}%;top:${p.y.toFixed(2)}%" data-pin="${esc(p.s.id)}" aria-label="${esc(p.i+1+'. '+p.s.name)}">${p.i+1}</button>`).join('')}${[['בית',L.home],['חווה',D.depot]].map(([t,p])=>{if(!p)return'';const x=(wx(p[1],MV.z)-wx(MV.lng,MV.z))/IMG*100+50,y=(wy(p[0],MV.z)-wy(MV.lat,MV.z))/IMG*100+50;return x<3||x>97||y<3||y>95?'':`<span class="spot" style="left:${x.toFixed(2)}%;top:${y.toFixed(2)}%">${t}</span>`}).join('')}</div>
-  <div class="mapbar"><button data-z="1" aria-label="הגדלה">+</button><button data-z="-1" aria-label="הקטנה">−</button><button id="m-all">כל הקו</button>${L.pl.go&&now?'<button id="m-next">הנקודה הבאה</button>':''}${mapErr?'<button id="m-try">ניסיון נוסף</button>':''}</div>
-  ${sel?`<div class="card"><h3>${n}. ${esc(sel.name)}</h3><p>${L.pl.start&&!sel.m?.st?`<b>הגעה ${toHM(sel.t.arr)}</b> · `:''}${esc([where(sel)||'כתובת לא מאומתת',win(sel)].filter(Boolean).join(' · '))}</p><a class="nav" href="${esc(waze(sel))}" target="_blank" rel="noopener">ניווט ב-Waze</a></div>`:'<p class="small dim">גוררים כדי לזוז, ולוחצים על מספר כדי לראות את הנקודה.</p>'}${far?`<p class="small dim">ל-${far} נקודות עם מסגרת מקווקוות אין מיקום מדויק. הן מסומנות באזור העיר, וקו המסלול לא עובר בהן.</p>`:''}</section>`}
-async function mapLoad(L,k){if(mapBusy===k||imgs.has(k))return;mapBusy=k;try{const r=await call('map',{...key(L),order:L.nodes.map(n=>n.id),lat:MV.lat,lng:MV.lng,z:MV.z});if(imgs.size>25)imgs.delete(imgs.keys().next().value);imgs.set(k,r.b);mapErr=''}catch(e){if(mapBusy===k)mapErr=e.net?'המפה צריכה קליטה.':e.message}if(mapBusy===k)mapBusy='';render()}
+  const id=L.d.date+L.r.id;if(!MV||MV.id!==id){MV={id,...fit(L)};mapSel='';last=null}
+  const k=mapKey(L),im=imgs.get(k),now=L.list.find(s=>!s.m?.st),sel=L.list.find(s=>s.id===mapSel),n=sel?L.list.indexOf(sel)+1:0,far=pins(L).filter(p=>p.far).length,{w,h}=dims();
+  if(im)last={b:im,lat:MV.lat,lng:MV.lng,z:MV.z,w,h};else if(mapBusy!==k&&!mapErr){clearTimeout(mapT);mapT=setTimeout(()=>mapLoad(L,k),250)}
+  const spot=([t,p])=>{if(!p)return'';const x=(wx(p[1],MV.z)-wx(MV.lng,MV.z)+w/2)/w*100,y=(wy(p[0],MV.z)-wy(MV.lat,MV.z)+h/2)/h*100;return x<3||x>97||y<3||y>95?'':`<span class="spot" style="left:${x.toFixed(2)}%;top:${y.toFixed(2)}%">${t}</span>`};
+  return `<section class="mapbox ${mapFull?'full':''}"><div class="map" id="map" style="${mapFull?'':`aspect-ratio:${w}/${h}`}"><div class="lay" id="lay">${last?`<img src="data:image/jpeg;base64,${last.b}" alt="מפת הקו" draggable="false" style="${under(last)}">`:''}${place(L).map(p=>`<button class="pin ${p.s.m?.st?'dn':p.s===now&&L.pl.go?'nx':''} ${p.far?'far':''} ${p.s.id===mapSel?'sel':''}" style="left:${p.x.toFixed(2)}%;top:${p.y.toFixed(2)}%" data-pin="${esc(p.s.id)}" aria-label="${esc(p.i+1+'. '+p.s.name)}">${p.i+1}</button>`).join('')}${[['בית',L.home],['חווה',D.depot]].map(spot).join('')}</div>
+  <div class="mz"><button data-z="1" aria-label="הגדלה">+</button><button data-z="-1" aria-label="הקטנה">−</button></div><button class="mf" id="m-full">${mapFull?'סגירה':'מסך מלא'}</button>${im?'':`<span class="ml">${esc(mapErr||'טוען מפה…')}</span>`}</div>
+  <div class="mapbar">${mapErr?'<button id="m-try">ניסיון נוסף</button>':''}<button id="m-all">כל הקו</button>${L.pl.go&&now?'<button id="m-next">הנקודה הבאה</button>':''}</div>
+  ${sel?`<div class="card"><h3>${n}. ${esc(sel.name)}</h3><p>${L.pl.start&&!sel.m?.st?`<b>הגעה ${toHM(sel.t.arr)}</b> · `:''}${esc([where(sel)||'כתובת לא מאומתת',win(sel)].filter(Boolean).join(' · '))}</p><div class="row"><button class="go" id="m-zoom">להתקרב לרחוב</button><a class="nav" href="${esc(waze(sel))}" target="_blank" rel="noopener">Waze</a></div></div>`:mapFull?'':'<p class="small dim">מגדילים בשתי אצבעות או בהקשה כפולה. לחיצה על מספר מציגה את הנקודה.</p>'}${far&&!mapFull?`<p class="small dim">ל-${far} נקודות עם מסגרת מקווקוות אין מיקום מדויק. הן מסומנות באזור העיר, וקו המסלול לא עובר בהן.</p>`:''}</section>`}
+async function mapLoad(L,k){if(mapBusy===k||imgs.has(k)||!mapOn)return;mapBusy=k;const{w,h}=dims();try{const r=await call('map',{...key(L),order:L.nodes.map(n=>n.id),lat:MV.lat,lng:MV.lng,z:MV.z,w,h});if(imgs.size>25)imgs.delete(imgs.keys().next().value);imgs.set(k,r.b);if(mapBusy===k)mapErr=''}catch(e){if(mapBusy===k)mapErr=e.net?'המפה צריכה קליטה.':e.message}if(mapBusy===k){mapBusy='';render()}}
 const mapGo=o=>{Object.assign(MV,o);MV.lat=Math.min(33.4,Math.max(29.4,MV.lat));MV.lng=Math.min(36,Math.max(34,MV.lng));mapErr='';render()};
-let drag=null;
-document.addEventListener('pointerdown',e=>{const m=e.target.closest('#map');if(m&&!e.target.closest('.pin')){drag={x:e.clientX,y:e.clientY,w:m.clientWidth,m};m.setPointerCapture?.(e.pointerId)}});
-document.addEventListener('pointermove',e=>{if(drag)drag.m.querySelectorAll('img,.pin,.spot').forEach(x=>x.style.translate=`${e.clientX-drag.x}px ${e.clientY-drag.y}px`)});
-document.addEventListener('pointerup',e=>{if(!drag)return;const f=IMG/drag.w,dx=(e.clientX-drag.x)*f,dy=(e.clientY-drag.y)*f;drag=null;if(Math.hypot(dx,dy)<8){if(mapSel){mapSel='';render()}return}mapGo({lng:unx(wx(MV.lng,MV.z)-dx,MV.z),lat:uny(wy(MV.lat,MV.z)-dy,MV.z)})});
-document.addEventListener('pointercancel',()=>{if(drag){drag=null;render()}});
+// הגדלה סביב נקודה במסך: px,py ביחס למרכז המפה, dx,dy הזזה, dz שינוי הגדלה
+function mapMove(px,py,dx,dy,dz){const{w}=dims(),f=w/boxW(),z=Math.min(18,Math.max(7,MV.z+dz)),k=2**(z-MV.z),x=wx(MV.lng,MV.z)+(px-dx)*f,y=wy(MV.lat,MV.z)+(py-dy)*f;mapGo({z,lng:unx(x*k-px*f,z),lat:uny(y*k-py*f,z)})}
+const pts=new Map();let g0=null,tap=null,noTap=0;
+const gest=m=>{const r=m.getBoundingClientRect(),p=[...pts.values()],x=p.reduce((a,b)=>a+b.x,0)/p.length-r.left-r.width/2,y=p.reduce((a,b)=>a+b.y,0)/p.length-r.top-r.height/2,d=p.length>1?Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y):0;return{x,y,d,m}};
+const mapEnd=()=>{const e=g0;g0=null;pts.clear();return e};
+document.addEventListener('pointerdown',e=>{const m=e.target.closest?.('#map');const pin=e.target.closest?.('.pin');if(!m||(e.target.closest('button')&&!pin))return;pts.set(e.pointerId,{x:e.clientX,y:e.clientY});if(!pin)try{m.setPointerCapture(e.pointerId)}catch{}const n=gest(m);g0=g0&&g0.now?{...n,bx:g0.now.x-g0.x+(g0.bx||0),by:g0.now.y-g0.y+(g0.by||0),moved:g0.moved,s0:g0.s||1,pin:g0.pin}:{...n,bx:0,by:0,s0:1,pin:!!pin}});
+document.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId)||!g0)return;pts.set(e.pointerId,{x:e.clientX,y:e.clientY});const n=gest(g0.m),s=(g0.s0||1)*(g0.d&&n.d?n.d/g0.d:1),dx=n.x-g0.x+g0.bx,dy=n.y-g0.y+g0.by;g0.now=n;g0.s=s;if(Math.hypot(dx,dy)>7||Math.abs(s-1)>.05)g0.moved=true;const l=$('lay');if(l){l.style.transformOrigin=`calc(50% + ${n.x-dx}px) calc(50% + ${n.y-dy}px)`;l.style.transform=`translate(${dx}px,${dy}px) scale(${s})`;l.style.setProperty('--u',1/s)}});
+const mapUp=e=>{if(!pts.has(e.pointerId)||!g0)return;const n=g0.now||g0,dx=n.x-g0.x+g0.bx,dy=n.y-g0.y+g0.by,s=g0.s||1,mv=g0.moved,pin=g0.pin;mapEnd();
+  if(mv){noTap=Date.now()+350;const l=Math.log2(s),dz=Math.abs(l)<.2?0:l>0?Math.max(1,Math.round(l)):Math.min(-1,Math.round(l));tap=null;return mapMove(n.x,n.y,dx,dy,dz)}
+  if(pin)return; // הקשה על מספר מטופלת כלחיצה
+  const t=Date.now();if(tap&&t-tap.t<350&&Math.hypot(n.x-tap.x,n.y-tap.y)<40){tap=null;return mapMove(n.x,n.y,0,0,1)}tap={t,x:n.x,y:n.y};if(mapSel){mapSel='';render()}};
+document.addEventListener('pointerup',mapUp);document.addEventListener('pointercancel',e=>{if(pts.has(e.pointerId)){mapEnd();render()}});
+let wt=0;document.addEventListener('wheel',e=>{const m=e.target.closest?.('#map');if(!m)return;e.preventDefault();if(Date.now()-wt<300)return;wt=Date.now();const r=m.getBoundingClientRect();mapMove(e.clientX-r.left-r.width/2,e.clientY-r.top-r.height/2,0,0,e.deltaY<0?1:-1)},{passive:false});
+addEventListener('resize',()=>{if(mapOn)render()});
 const mapSeg=()=>`<div class="seg"><button data-map="0" aria-pressed="${!mapOn}">רשימה</button><button data-map="1" aria-pressed="${mapOn}">מפה</button></div>`;
 
 // ---- מסכים ----
@@ -132,13 +148,14 @@ cust(){return `<section class="card"><h2>הגדרות חישוב</h2><label>מי
 function custL(){const l=D.custs.filter(c=>!find||(c.name+' '+c.id).includes(find)).sort((a,b)=>a.name.localeCompare(b.name,'he'));return `<p class="small dim">${l.length} לקוחות</p>${l.slice(0,60).map(c=>`<button class="stop" data-cust="${esc(c.id)}"><span></span><span><b>${esc(c.name)}</b><span class="small dim">${esc(c.ok?clean(c.addr+' '+c.city):'חסרה כתובת')}${c.ok&&!c.lat?' · לא נמצא במפה':''}${c.real?` · פריקה בפועל ${c.real} דק'`:''}</span></span><span class="small dim">${esc(c.from||c.to?(c.from||'')+'–'+(c.to||''):'אין חלון')}</span></button>`).join('')}${l.length>60?'<p class="small dim">מוצגים 60 הראשונים. אפשר לצמצם בחיפוש.</p>':''}`}
 let dirty=false;
 function render(){
+  if(pts.size){dirty=true;return} // באמצע תנועה על המפה
   const a=document.activeElement;if(T&&a&&$('main').contains(a)&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)&&a.type!=='checkbox'){dirty=true;return}dirty=false;
   const y=scrollY,m=D?.role==='m',d=m?dayOf(date)||D.days[0]:null;
   $('tools').innerHTML=T?`${m&&D.list.length?`<select id="day" aria-label="יום חלוקה">${[...D.list].reverse().slice(0,60).map(x=>`<option value="${x}" ${x===date?'selected':''}>${esc(fmt(x))}</option>`).join('')}</select>`:''}<button id="out">יציאה</button>`:'';
   $('sub').textContent=D?m?'מנהל':D.he:'גבעות עולם';
   $('nav').innerHTML=m?[['board','קווים'],['wh','מחסן'],['sum','סיכום'],['cust','לקוחות']].map(([v,t])=>`<button data-v="${v}" ${v===view?'aria-current="page"':''}>${t}</button>`).join(''):'';
   $('main').innerHTML=!T?loginV():!D?'<p>טוען נתונים…</p>':m?(view==='cust'?V.cust():d?V[view](d):'<section class="card"><h2>ממתינים לקובץ ההזמנות</h2><p>הקובץ נטען לבד מהמייל. אפשר גם לבדוק עכשיו או לטעון ידנית.</p><div class="row"><button id="mail">בדיקת מייל עכשיו</button><button id="up">טעינת קובץ</button></div></section>'):D.role==='w'?(D.days.length?D.days.map(d=>`<h2>${esc(fmt(d.date))}</h2>${V.wh(d)}`).join(''):'<section class="card"><h2>אין כרגע קווים להכנה</h2></section>'):driverV();
-  scrollTo(0,y)}
+  document.documentElement.style.overflow=mapOn&&mapFull&&$('map')?'hidden':'';scrollTo(0,y)}
 document.addEventListener('focusout',()=>setTimeout(()=>dirty&&render(),60));
 
 // ---- חלונות ----
@@ -191,7 +208,7 @@ document.addEventListener('click',async e=>{
   else if(d.part)partD(d.part);else if(d.rem)remD(d.rem);else if(d.pt){const{s}=S(d.pt);if(s.m?.st)partD(d.pt);else{cur=d.pt;render();scrollTo(0,0)}}
   else if('none'in d){mark(b.form.dataset.id,{st:'none',act:[],note:$('p-note').value.trim(),at:stamp()});shut();scrollTo(0,0)}else if('unmark'in d){mark(b.form.dataset.id,{st:'',act:[],note:'',at:''});shut()}
   else if(d.st){const x=b.parentNode.querySelector('input');x.value=Math.max(0,(+x.value||0)+ +d.st)}
-  else if(d.map){mapOn=d.map==='1';mapErr='';render()}else if(d.pin){mapSel=d.pin===mapSel?'':d.pin;render()}else if(d.z){const z=Math.min(17,Math.max(7,MV.z+ +d.z));if(z!==MV.z)mapGo({z})}else if(i==='m-all')mapGo(fit(L()))
+  else if(d.map){mapOn=d.map==='1';mapFull=false;mapErr='';render()}else if(d.pin){if(Date.now()<noTap)return;mapSel=d.pin===mapSel?'':d.pin;render()}else if(d.z)mapMove(0,0,0,0,+d.z);else if(i==='m-full'){const c={...MV};mapFull=!mapFull;mapGo(c)}else if(i==='m-zoom')mapGo(fit(L(),mapSel));else if(i==='m-all')mapGo(fit(L()))
   else if(i==='m-next'){const l=L(),s=l.list.find(s=>!s.m?.st);mapSel=s.id;mapGo(fit(l,s.id))}else if(i==='m-try')mapGo({})
   else if(d.showmap){plan1={date,id:d.showmap};mapOn=true;warn=null;render();scrollTo(0,0)}
   else if(d.arrange){mapOn=false;plan1={date,id:d.arrange};warn=null;render();scrollTo(0,0)}else if(i==='back'){plan1=null;warn=null;render()}
