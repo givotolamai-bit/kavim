@@ -1,5 +1,5 @@
 // שומר את דפי האפליקציה בטלפון כדי שתיפתח גם בלי קליטה. הנתונים מגיעים מהגיליון.
-const V='kav-2',F=['./','app.js','plan.js','manifest.json','icon-192.png'];
+const V='kav-4',F=['./','app.js','plan.js','manifest.json','icon-192.png'];
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(V).then(c=>c.addAll(F)))});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('kav-')&&x!==V).map(x=>caches.delete(x)))).then(()=>clients.claim())));
 self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin)return;
