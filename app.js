@@ -1,5 +1,5 @@
 {
-const API='__API__',APP='https://givotolamai-bit.github.io/kavim/';
+const API='https://script.google.com/macros/s/AKfycbzAOP4tsW06j5xXbqn9RpCfHiqZ8HwDXxkT5hnHTRDzfJUFuHZjkDvo5Ssx9UTEAe_e/exec',APP='https://givotolamai-bit.github.io/kavim/';
 const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const mem={get(k){try{return localStorage.getItem('kav.'+k)}catch{return null}},set(k,v){try{v==null?localStorage.removeItem('kav.'+k):localStorage.setItem('kav.'+k,v)}catch{}}};
 const load=(k,d)=>{try{return JSON.parse(mem.get(k))??d}catch{return d}};

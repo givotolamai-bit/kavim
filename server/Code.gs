@@ -438,3 +438,12 @@ function mergeDay(old, neu) { // אותו תאריך פעמיים: גרסה מת
   neu.routes = by(old.routes, neu.routes, 'id'); neu.products = by(old.products, neu.products, 'c'); Object.keys(old.cards || {}).forEach(function (c) { neu.cards[c] = old.cards[c]; });
   return neu;
 }
+
+// ---------- בדיקה עצמית מהעורך, בלי קוד כניסה: מדידת קו אמיתי בגוגל ומה כל תפקיד מקבל
+function selfTest() {
+  var t = Date.now(), m = {m: true, role: 'm', n: 0, he: 'בדיקה'}, a = apiData(m, {}), d = a.days[0], out = ['מנהל: ' + d.date + ', ' + d.routes.length + ' קווים, ' + (Date.now() - t) + 'ms'];
+  var r = d.routes[0], pts = [a.depot].concat(r.stops.filter(function (s) { return s.lat; }).map(function (s) { return [s.lat, s.lng]; })); t = Date.now(); measure(pts);
+  var L = legs(), got = pts.slice(1).map(function (p, i) { return L[legKey(pt(pts[i]), pt(p))]; }); out.push('נסיעה בקו ' + r.name + ': ' + got.join(', ') + ' דק׳, ' + (Date.now() - t) + 'ms');
+  people().forEach(function (p) { t = Date.now(); var x = apiData(p, {}); out.push(p.n + ' ' + p.he + ' (' + p.role + '): ' + x.days.map(function (y) { return y.date + ' [' + y.routes.map(function (z) { return z.name + '/' + z.driver + ' ' + z.stops.length; }).join(' · ') + ']'; }).join(' ') + ', ' + (Date.now() - t) + 'ms'); });
+  console.log(out.join('\n'));
+}
