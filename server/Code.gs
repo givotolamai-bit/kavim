@@ -12,7 +12,7 @@ function doPost(e) {
   var out;
   try {
     var r = JSON.parse(e.postData.contents), q = r.q || {};
-    var F = {data: apiData, plan: apiPlan, mark: apiMark, ready: apiReady, extra: apiExtra, move: apiMove, route: apiRoute, cust: apiCust, set: apiSet, file: apiFile, mail: apiMail};
+    var F = {data: apiData, plan: apiPlan, mark: apiMark, ready: apiReady, extra: apiExtra, move: apiMove, route: apiRoute, cust: apiCust, set: apiSet, file: apiFile, mail: apiMail, map: apiMap, home: apiHome};
     if (r.f === 'login') out = {ok: apiLogin(q)};
     else if (F.hasOwnProperty(r.f)) out = {ok: F[r.f](who(r.t), q)};
     else throw new Error('בקשה לא מוכרת.');
@@ -81,7 +81,7 @@ function guess(id, ok) { // עד 8 ניסיונות ב-10 דקות
 }
 function people() {
   return rows(PEOPLE).filter(function (r) { return +r['מספר'] && str(r['פעיל']) !== 'לא'; })
-    .map(function (r) { return {n: +r['מספר'], he: str(r['שם']), role: str(r['תפקיד']) === 'מחסן' ? 'w' : 'd', tel: str(r['טלפון'])}; });
+    .map(function (r) { return {n: +r['מספר'], he: str(r['שם']), role: str(r['תפקיד']) === 'מחסן' ? 'w' : 'd', tel: str(r['טלפון']), row: r.row, home: +r['בית קו רוחב'] ? {addr: str(r['כתובת בית']), lat: +r['בית קו רוחב'], lng: +r['בית קו אורך'], back: str(r['חזרה הביתה']) === 'כן'} : null}; });
 }
 function token(id) { var k = props().getProperty(id === 'm' ? 'code' : 'w|' + id); return k ? id + '.' + sign('t|' + id + '|' + k) : null; }
 function apiLogin(q) {
@@ -193,6 +193,30 @@ function measure(points) { // points: [[lat,lng],...] לפי סדר הנסיעה
   });
 }
 
+// ---------- מפה: תמונת גוגל עם קו המסלול. את הסימונים הממוספרים האפליקציה מציירת מעליה
+function roads(P) { // קווי הנסיעה לפי סדר הנקודות, נשמרים 6 שעות
+  var c = CacheService.getScriptCache(), k = 'road|' + sign(P.join('|')), hit = c.get(k); if (hit) return JSON.parse(hit);
+  var out = [];
+  for (var i = 0; i < P.length - 1; i += 20) {
+    var a = P.slice(i, i + 21); if (a.length < 2) break;
+    var f = Maps.newDirectionFinder().setOrigin(a[0]).setDestination(a[a.length - 1]).setMode(Maps.DirectionFinder.Mode.DRIVING); a.slice(1, -1).forEach(function (x) { f.addWaypoint(x); });
+    var r = f.getDirections().routes, l = r && r[0] && r[0].overview_polyline; if (!l) return out; out.push(l.points);
+  }
+  var j = JSON.stringify(out); if (j.length < 90000) c.put(k, j, 21600);
+  return out;
+}
+function apiMap(u, q) {
+  need(u, 'md'); var f = find(u, q), lat = +q.lat, lng = +q.lng, z = Math.round(+q.z), S = settings(), C = custs(), by = {};
+  if (!(lat > 29 && lat < 34 && lng > 33.5 && lng < 36.5 && z >= 6 && z <= 18)) throw new Error('המפה מחוץ לתחום.');
+  f.ss.forEach(function (s) { var c = C[s.cust]; if (c && c.lat && (c.ok || c.src === 'ידני')) by[s.id] = pt([c.lat, c.lng]); });
+  var h = homeOf(f.r.driver), H = h ? [pt([h.lat, h.lng])] : [];
+  var P = H.concat([pt([S.lat, S.lng])], (Array.isArray(q.order) ? q.order : []).map(String).map(function (i) { return by[i]; }).filter(Boolean), h && h.back ? H : []).filter(function (x, i, a) { return x !== a[i - 1]; });
+  var m = Maps.newStaticMap().setSize(640, 640).setCenter(lat, lng).setZoom(z).setLanguage('iw').setFormat(Maps.StaticMap.Format.JPG), line = [];
+  try { line = P.length > 1 ? roads(P) : []; } catch (e) { console.warn('roads ' + e.message); }
+  if (line.length) { m.setPathStyle(5, '0x1746d1cc', null); line.forEach(function (l) { m.addPath(l); }); }
+  return {b: Utilities.base64Encode(m.getBlob().getBytes()), road: line.length > 0};
+}
+
 // ---------- סידורים ומסירות
 function plans() { var o = {}; rows('סידורים').forEach(function (r) { var k = str(r['מפתח']); if (k) { o[k] = parse(str(r['נתונים']), {}); o[k].row = r.row; } }); return o; }
 function savePlan(key, date, r, p) {
@@ -209,14 +233,15 @@ function unload() { // חציון זמן הפריקה בפועל לכל לקוח
   Object.keys(m).forEach(function (c) { var a = m[c].slice(-20).sort(function (x, y) { return x - y; }); if (a.length >= 5) o[c] = a[Math.floor(a.length / 2)]; });
   return o;
 }
-function settings() { var o = {}; rows('הגדרות').forEach(function (r) { o[str(r['הגדרה'])] = str(r['ערך']); }); return {lat: +o['מחסן קו רוחב'] || 32.173, lng: +o['מחסן קו אורך'] || 35.307, svc: +o['דקות פריקה'] || 10}; }
+function settings() { var o = {}; rows('הגדרות').forEach(function (r) { o[str(r['הגדרה'])] = str(r['ערך']); }); return {lat: +o['מחסן קו רוחב'] || 32.173, lng: +o['מחסן קו אורך'] || 35.307, svc: +o['דקות פריקה'] || 10, load: +o['דקות העמסה'] || 30}; }
+function homeOf(name, all) { var p = (all || people()).filter(function (x) { return x.role === 'd' && x.he === name; })[0]; return p ? p.home : null; }
 function mine(u, r) { return u.m || u.role === 'd' && r.driver === u.he; }
 
 function pack(u, d, X) { // מה שהמשתמש הזה רשאי לראות מהיום הזה
   var ss = stopsOf(d), M = marks(d.date), used = {}, S = X.S;
   var R = routesOf(d).filter(function (r) { return u.role === 'w' || mine(u, r); }).map(function (r) {
     var l = ss.filter(function (s) { return s.route === r.id; }).sort(function (a, b) { return a.seq - b.seq; }), p = X.P[d.date + '_' + r.id] || {}, g = sig(l);
-    var o = {id: r.id, name: r.name, driver: r.driver, car: r.car, sig: g, plan: {start: p.start || '', order: p.order || [], svc: p.svc || {}, sent: p.sent || '', sig: p.sig || '', by: p.by || '', ask: p.ask || '', offer: p.offer || '', go: p.go || '', end: p.end || '', ready: p.ready || []}};
+    var o = {id: r.id, name: r.name, driver: r.driver, car: r.car, sig: g, plan: {start: p.start || '', order: p.order || [], svc: p.svc || {}, sent: p.sent || '', sig: p.sig || '', by: p.by || '', ask: p.ask || '', offer: p.offer || '', go: p.go || '', dep: p.dep || '', load: p.load || 0, end: p.end || '', ready: p.ready || []}};
     if (u.role === 'w' && p.sent && p.sig !== g) o.changed = true;
     o.stops = l.map(function (s) {
       s.items.forEach(function (i) { used[i[0]] = 1; });
@@ -225,7 +250,7 @@ function pack(u, d, X) { // מה שהמשתמש הזה רשאי לראות מה�
       return {id: s.id, cust: s.cust, name: s.name, items: s.items, plus: s.plus, own: s.own, addr: c.ok ? c.addr : '', city: c.ok ? c.city : '', lat: c.ok || c.src === 'ידני' ? c.lat || 0 : 0, lng: c.ok || c.src === 'ידני' ? c.lng || 0 : 0, from: c.from || '', to: c.to || '', svc: c.svc || h || S.svc, tel: c.tel || '', m: m};
     });
     if (u.role !== 'w') { // רק מקטעים בין נקודות של הקו הזה
-      var pts = {}; pts[pt([S.lat, S.lng])] = 1; o.stops.forEach(function (s) { if (s.lat) pts[pt([s.lat, s.lng])] = 1; });
+      o.home = homeOf(r.driver, X.W); var pts = {}; pts[pt([S.lat, S.lng])] = 1; if (o.home) pts[pt([o.home.lat, o.home.lng])] = 1; o.stops.forEach(function (s) { if (s.lat) pts[pt([s.lat, s.lng])] = 1; });
       o.legs = {}; Object.keys(X.L).forEach(function (k) { var a = k.split('>'); if (pts[a[0]] && pts[a[1]]) o.legs[k] = X.L[k]; });
     }
     return o;
@@ -234,13 +259,13 @@ function pack(u, d, X) { // מה שהמשתמש הזה רשאי לראות מה�
   return {date: d.date, no: u.m ? d.no : '', at: d.at, routes: R, products: u.m ? all : all.filter(function (p) { return used[p.c]; })};
 }
 function apiData(u, q) {
-  q = q || {}; var A = days(), S = settings(), W = u.role === 'w', X = {P: plans(), C: W ? {} : custs(), H: W ? {} : unload(), L: W ? {} : legs(), S: S};
-  var o = {role: u.role, n: u.n, he: u.he, now: now(), today: today(), svc: S.svc}, list = A.map(function (r) { return r.d; }).sort();
+  q = q || {}; var A = days(), S = settings(), W = u.role === 'w', X = {P: plans(), C: W ? {} : custs(), H: W ? {} : unload(), L: W ? {} : legs(), S: S, W: W ? [] : people()};
+  var o = {role: u.role, n: u.n, he: u.he, now: now(), today: today(), svc: S.svc, load: S.load}, list = A.map(function (r) { return r.d; }).sort();
   if (!W) o.depot = [S.lat, S.lng];
   var want = u.m ? [q.date && list.indexOf(q.date) >= 0 ? q.date : list[list.length - 1]] : list.filter(function (d) { return d >= today(); });
   o.days = want.filter(String).map(function (x) { return x && day(x, A); }).filter(Boolean).map(function (d) { return pack(u, d, X); }).filter(function (d) { return u.m || d.routes.length; });
   if (u.m) {
-    o.list = list; o.people = people();
+    o.list = list; o.people = X.W.map(function (p) { return {n: p.n, he: p.he, role: p.role, tel: p.tel}; });
     o.custs = Object.keys(X.C).map(function (c) { var k = X.C[c]; return {id: c, name: k.name, addr: k.addr, city: k.city, ok: k.ok, from: k.from, to: k.to, svc: k.svc, lat: k.lat, lng: k.lng, src: k.src, tel: k.tel, real: X.H[c] || 0}; });
     o.files = rows('קבצים').slice(-3).map(function (r) { return {at: str(r['התקבל']), no: str(r['מספר קובץ']), st: str(r['מצב'])}; });
   }
@@ -265,14 +290,16 @@ function apiPlan(u, q) { // סידור הקו. נקודה שחסרה בסדר ת
       if (p.go && !u.m) throw new Error('הקו כבר יצא לדרך.');
       if (q.sent) { if (!p.start) throw new Error('חסרה שעת יציאה.'); if (!p.order || p.order.length !== ids.length) throw new Error('הקו השתנה. רעננו ונסו שוב.'); p.sent = now(); p.sig = sig(f.ss); p.ask = ''; p.offer = ''; } else p.sent = '';
     }
+    if (+q.load > 0) p.load = Math.min(240, Math.round(+q.load));
     if (q.go) p.go = p.go || txt(q.at, 16) || now();
-    if (q.go === false) p.go = '';
+    if (q.go === false) { p.go = ''; p.dep = ''; }
+    if (q.dep) p.dep = p.dep || txt(q.at, 16) || now();
     if (q.end) p.end = p.end || txt(q.at, 16) || now();
     savePlan(key, q.date, f.r, p);
   });
   if (q.measure) { // נקודות לפי הסדר, רק כאלה ששייכות לקו
     var C = custs(), S = settings(), by = {}; f.ss.forEach(function (s) { var c = C[s.cust]; if (c && c.lat && (c.ok || c.src === 'ידני')) by[s.id] = [c.lat, c.lng]; });
-    var pts = [[S.lat, S.lng]].concat(q.measure.map(String).map(function (i) { return by[i]; }).filter(Boolean)); if (pts.length > 1) measure(pts);
+    var h = homeOf(f.r.driver), H = h ? [[h.lat, h.lng]] : [], pts = H.concat([[S.lat, S.lng]], q.measure.map(String).map(function (i) { return by[i]; }).filter(Boolean), h && h.back ? H : []); if (pts.length > 1) measure(pts);
   }
   return apiData(u, q);
 }
@@ -297,6 +324,26 @@ function apiReady(u, q) { // המחסן מסמן מה הוכן
   need(u, 'mw'); var d = day(isDate(q.date)), r = d && routesOf(d).filter(function (x) { return x.id === String(q.route); })[0]; if (!r) throw new Error('הקו לא נמצא.');
   locked(function () { var k = q.date + '_' + r.id, p = plans()[k] || {}, x = txt(q.k, 400); delete p.row; p.ready = (p.ready || []).filter(function (y) { return y !== x; }); if (q.on) p.ready.push(x); if (p.ready.length > 200) p.ready = p.ready.slice(-200); savePlan(k, q.date, r, p); });
   return {ok: 1};
+}
+
+function apiHome(u, q) { // הנהג שומר פעם אחת את הבית שלו כנקודת מוצא
+  need(u, 'd'); var rec = {};
+  if (q.addr !== undefined || q.lat) {
+    var p = null, a = txt(q.addr);
+    if (+q.lat && +q.lng) p = {lat: +q.lat, lng: +q.lng};
+    else {
+      if (!a) throw new Error('חסרה כתובת.');
+      var r = Maps.newGeocoder().setRegion('il').setLanguage('iw').geocode(a + ', ישראל'), z = r.status === 'OK' && r.results[0];
+      if (z && z.geometry.location_type !== 'APPROXIMATE') p = z.geometry.location;
+      if (z && !p && !/\d/.test(a)) p = z.geometry.location; // יישוב בלי שמות רחובות
+      if (!p) throw new Error('הכתובת לא נמצאה במפה. כתבו רחוב, מספר ועיר, או לחצו "אני בבית עכשיו".');
+    }
+    if (!(p.lat > 29.3 && p.lat < 33.5 && p.lng > 34 && p.lng < 35.95)) throw new Error('המיקום מחוץ לישראל.');
+    rec = {'כתובת בית': a || 'לפי מיקום הטלפון', 'בית קו רוחב': p.lat.toFixed(6), 'בית קו אורך': p.lng.toFixed(6)};
+  }
+  if (q.back !== undefined) rec['חזרה הביתה'] = q.back ? 'כן' : 'לא';
+  locked(function () { fill(PEOPLE, u.row, rec); });
+  return apiData(u, q);
 }
 
 // ---------- פעולות מנהל
@@ -328,7 +375,7 @@ function apiCust(u, q) {
   locked(function () { locateAll(Date.now() + 8000); });
   return apiData(u, q);
 }
-function apiSet(u, q) { need(u, 'm'); locked(function () { if (q.lat && q.lng) { upsert('הגדרות', 'הגדרה', 'מחסן קו רוחב', {'ערך': +q.lat}); upsert('הגדרות', 'הגדרה', 'מחסן קו אורך', {'ערך': +q.lng}); } if (+q.svc > 0) upsert('הגדרות', 'הגדרה', 'דקות פריקה', {'ערך': Math.round(+q.svc)}); }); return apiData(u, q); }
+function apiSet(u, q) { need(u, 'm'); locked(function () { if (q.lat && q.lng) { upsert('הגדרות', 'הגדרה', 'מחסן קו רוחב', {'ערך': +q.lat}); upsert('הגדרות', 'הגדרה', 'מחסן קו אורך', {'ערך': +q.lng}); } if (+q.svc > 0) upsert('הגדרות', 'הגדרה', 'דקות פריקה', {'ערך': Math.round(+q.svc)}); if (+q.load > 0) upsert('הגדרות', 'הגדרה', 'דקות העמסה', {'ערך': Math.round(+q.load)}); }); return apiData(u, q); }
 function apiFile(u, q) { need(u, 'm'); var d = load(Utilities.base64Decode(String(q.b)), 'ידני'); if (d.draft) throw new Error('זו טיוטה: עדיין לא שובצו נהגים בקובץ.'); q.date = d.date; return apiData(u, q); }
 function apiMail(u, q) { need(u, 'm'); auto(true); return apiData(u, q); }
 
@@ -445,5 +492,6 @@ function selfTest() {
   var r = d.routes[0], pts = [a.depot].concat(r.stops.filter(function (s) { return s.lat; }).map(function (s) { return [s.lat, s.lng]; })); t = Date.now(); measure(pts);
   var L = legs(), got = pts.slice(1).map(function (p, i) { return L[legKey(pt(pts[i]), pt(p))]; }); out.push('נסיעה בקו ' + r.name + ': ' + got.join(', ') + ' דק׳, ' + (Date.now() - t) + 'ms');
   people().forEach(function (p) { t = Date.now(); var x = apiData(p, {}); out.push(p.n + ' ' + p.he + ' (' + p.role + '): ' + x.days.map(function (y) { return y.date + ' [' + y.routes.map(function (z) { return z.name + '/' + z.driver + ' ' + z.stops.length; }).join(' · ') + ']'; }).join(' ') + ', ' + (Date.now() - t) + 'ms'); });
+  t = Date.now(); var g = apiMap(m, {date: d.date, route: r.id, order: r.stops.map(function (s) { return s.id; }), lat: 31.85, lng: 34.75, z: 11}); out.push('מפה: ' + g.b.length + ' תווים, מתחילה ב-' + g.b.slice(0, 8) + ', מסלול: ' + g.road + ', ' + (Date.now() - t) + 'ms');
   console.log(out.join('\n'));
 }
