@@ -147,16 +147,20 @@ function locateAll(until) { // ממיר כתובות מאומתות למיקום
   var g = null, C = custs();
   Object.keys(C).forEach(function (c) {
     var x = C[c], a = [x.addr, x.city].filter(String).join(', ');
-    if (!x.ok || !x.addr || Date.now() > until || (x.lat && (x.src === 'ידני' || x.src === a)) || x.src === '✗ ' + a) return;
+    if (!x.ok || !x.addr || Date.now() > until || (x.lat && (x.src === 'ידני' || x.src === a)) || x.src === 'לא נמצא: ' + a) return;
     var p = null;
     try {
       g = g || Maps.newGeocoder().setRegion('il').setLanguage('iw');
-      var r = g.geocode(a + ', ישראל'), z = r.status === 'OK' && r.results[0];
-      if (z && /ROOFTOP|RANGE|GEOMETRIC/.test(z.geometry.location_type) && !z.partial_match) p = z.geometry.location;
-      if (r.status !== 'OK' && r.status !== 'ZERO_RESULTS') return;
+      var street = /^[^\d,]+\d+/.exec(x.addr), short = street ? street[0] + ', ' + x.city.replace(/^ביג\s+/, '') : a; // בלי "מתחם", "מרכז מסחרי" וכדומה
+      var ask = short === a ? [a] : [a, short];
+      for (var i = 0; i < ask.length && !p; i++) {
+        var r = g.geocode(ask[i] + ', ישראל'), z = r.status === 'OK' && r.results[0];
+        if (z && /ROOFTOP|RANGE|GEOMETRIC/.test(z.geometry.location_type) && !z.partial_match) p = z.geometry.location;
+        if (r.status !== 'OK' && r.status !== 'ZERO_RESULTS') return;
+      }
     } catch (e) { return; }
     if (p && (p.lat < 29.3 || p.lat > 33.5 || p.lng < 34 || p.lng > 35.95)) p = null;
-    fill('לקוחות', x.row, p ? {'קו רוחב': p.lat.toFixed(6), 'קו אורך': p.lng.toFixed(6), 'מקור המיקום': a} : {'קו רוחב': '', 'קו אורך': '', 'מקור המיקום': '✗ ' + a});
+    fill('לקוחות', x.row, p ? {'קו רוחב': p.lat.toFixed(6), 'קו אורך': p.lng.toFixed(6), 'מקור המיקום': a} : {'קו רוחב': '', 'קו אורך': '', 'מקור המיקום': 'לא נמצא: ' + a});
   });
 }
 
