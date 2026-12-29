@@ -194,27 +194,48 @@ function measure(points) { // points: [[lat,lng],...] לפי סדר הנסיעה
 }
 
 // ---------- מפה: תמונת גוגל עם קו המסלול. את הסימונים הממוספרים האפליקציה מציירת מעליה
-function roads(P) { // קווי הנסיעה לפי סדר הנקודות, נשמרים 6 שעות
-  var c = CacheService.getScriptCache(), k = 'road|' + sign(P.join('|')), hit = c.get(k); if (hit) return JSON.parse(hit);
-  var out = [];
-  for (var i = 0; i < P.length - 1; i += 20) {
-    var a = P.slice(i, i + 21); if (a.length < 2) break;
-    var f = Maps.newDirectionFinder().setOrigin(a[0]).setDestination(a[a.length - 1]).setMode(Maps.DirectionFinder.Mode.DRIVING); a.slice(1, -1).forEach(function (x) { f.addWaypoint(x); });
-    var r = f.getDirections().routes, l = r && r[0] && r[0].overview_polyline; if (!l) return out; out.push(l.points);
+function decode(e) { var o = [], i = 0, a = 0, b = 0; while (i < e.length) { for (var k = 0; k < 2; k++) { var r = 0, h = 0, c; do { c = e.charCodeAt(i++) - 63; r |= (c & 31) << h; h += 5; } while (c >= 32); var d = r & 1 ? ~(r >> 1) : r >> 1; if (k) b += d; else a += d; } o.push([a / 1e5, b / 1e5]); } return o; }
+function encode(P) { var o = '', a = 0, b = 0, f = function (v) { v = v < 0 ? ~(v << 1) : v << 1; while (v >= 32) { o += String.fromCharCode((32 | v & 31) + 63); v >>= 5; } o += String.fromCharCode(v + 63); }; P.forEach(function (p) { var x = Math.round(p[0] * 1e5), y = Math.round(p[1] * 1e5); f(x - a); f(y - b); a = x; b = y; }); return o; }
+function roads(P) { // הכבישים המדויקים של כל מקטע, נשמרים 6 שעות
+  var c = CacheService.getScriptCache(), K = P.slice(1).map(function (p, i) { return 'seg|' + P[i] + '>' + p; }), have = c.getAll(K), i = 0;
+  while (i < K.length) {
+    if (have[K[i]]) { i++; continue; }
+    var j = i; while (j < K.length && j - i < 20 && !have[K[j]]) j++;
+    var f = Maps.newDirectionFinder().setOrigin(P[i]).setDestination(P[j]).setMode(Maps.DirectionFinder.Mode.DRIVING); for (var n = i + 1; n < j; n++) f.addWaypoint(P[n]);
+    var r = f.getDirections().routes, L = r && r[0] && r[0].legs; if (!L || L.length !== j - i) break;
+    var add = {}; L.forEach(function (l, n) { var e = encode([].concat.apply([], (l.steps || []).map(function (x) { return decode(x.polyline.points); }))); have[K[i + n]] = e; if (e.length < 90000) add[K[i + n]] = e; });
+    c.putAll(add, 21600); i = j;
   }
-  var j = JSON.stringify(out); if (j.length < 90000) c.put(k, j, 21600);
-  return out;
+  return K.map(function (k) { return have[k] ? decode(have[k]) : []; });
+}
+function clip(R, lat, lng, z, w, h) { // רק מה שנראה במסך, בדיוק שמתאים להגדלה
+  var W = 256 * Math.pow(2, z), X = function (p) { return (p[1] + 180) / 360 * W; }, Y = function (p) { var s = Math.sin(p[0] * Math.PI / 180); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * W; };
+  var cx = X([lat, lng]), cy = Y([lat, lng]), out;
+  for (var tol = 1.5; tol < 60; tol *= 1.7) {
+    out = []; R.forEach(function (P) {
+      var run = [], lx, ly, prev = null, flush = function () { if (run.length > 1) out.push(encode(run)); run = []; };
+      P.forEach(function (p, i) {
+        var x = X(p), y = Y(p), inside = Math.abs(x - cx) < w * 0.75 && Math.abs(y - cy) < h * 0.75;
+        if (!inside) { if (run.length) { run.push(p); flush(); } prev = p; return; }
+        if (!run.length && prev) { run.push(prev); lx = X(prev); ly = Y(prev); }
+        if (!run.length || Math.abs(x - lx) + Math.abs(y - ly) >= tol || i === P.length - 1) { run.push(p); lx = x; ly = y; }
+        prev = p;
+      }); flush();
+    });
+    if (out.join('').length + out.length * 12 < 6500) return out;
+  }
+  return out.slice(0, 40);
 }
 function apiMap(u, q) {
-  need(u, 'md'); var f = find(u, q), lat = +q.lat, lng = +q.lng, z = Math.round(+q.z), S = settings(), C = custs(), by = {};
-  if (!(lat > 29 && lat < 34 && lng > 33.5 && lng < 36.5 && z >= 6 && z <= 18)) throw new Error('המפה מחוץ לתחום.');
+  need(u, 'md'); var f = find(u, q), lat = +q.lat, lng = +q.lng, z = Math.round(+q.z), S = settings(), C = custs(), by = {}, w = Math.min(640, Math.max(200, Math.round(+q.w) || 640)), h = Math.min(640, Math.max(200, Math.round(+q.h) || 640));
+  if (!(lat > 29 && lat < 34 && lng > 33.5 && lng < 36.5 && z >= 6 && z <= 19)) throw new Error('המפה מחוץ לתחום.');
   f.ss.forEach(function (s) { var c = C[s.cust]; if (c && c.lat && (c.ok || c.src === 'ידני')) by[s.id] = pt([c.lat, c.lng]); });
-  var h = homeOf(f.r.driver), H = h ? [pt([h.lat, h.lng])] : [];
-  var P = H.concat([pt([S.lat, S.lng])], (Array.isArray(q.order) ? q.order : []).map(String).map(function (i) { return by[i]; }).filter(Boolean), h && h.back ? H : []).filter(function (x, i, a) { return x !== a[i - 1]; });
-  var m = Maps.newStaticMap().setSize(640, 640).setCenter(lat, lng).setZoom(z).setLanguage('iw').setFormat(Maps.StaticMap.Format.JPG), line = [];
-  try { line = P.length > 1 ? roads(P) : []; } catch (e) { console.warn('roads ' + e.message); }
-  if (line.length) { m.setPathStyle(5, '0x1746d1cc', null); line.forEach(function (l) { m.addPath(l); }); }
-  return {b: Utilities.base64Encode(m.getBlob().getBytes()), road: line.length > 0};
+  var o = homeOf(f.r.driver), H = o ? [pt([o.lat, o.lng])] : [];
+  var P = H.concat([pt([S.lat, S.lng])], (Array.isArray(q.order) ? q.order : []).map(String).map(function (i) { return by[i]; }).filter(Boolean), o && o.back ? H : []).filter(function (x, i, a) { return x !== a[i - 1]; });
+  var m = Maps.newStaticMap().setSize(w, h).setCenter(lat, lng).setZoom(z).setLanguage('iw').setFormat(Maps.StaticMap.Format.JPG), line = [];
+  try { line = P.length > 1 ? clip(roads(P), lat, lng, z, w, h) : []; } catch (e) { console.warn('roads ' + e.message); }
+  if (line.length) { m.setPathStyle(z > 14 ? 7 : 5, '0x1746d1b0', null); line.forEach(function (l) { m.addPath(l); }); }
+  return {b: Utilities.base64Encode(m.getBlob().getBytes()), road: line.length};
 }
 
 // ---------- סידורים ומסירות
@@ -493,5 +514,6 @@ function selfTest() {
   var L = legs(), got = pts.slice(1).map(function (p, i) { return L[legKey(pt(pts[i]), pt(p))]; }); out.push('נסיעה בקו ' + r.name + ': ' + got.join(', ') + ' דק׳, ' + (Date.now() - t) + 'ms');
   people().forEach(function (p) { t = Date.now(); var x = apiData(p, {}); out.push(p.n + ' ' + p.he + ' (' + p.role + '): ' + x.days.map(function (y) { return y.date + ' [' + y.routes.map(function (z) { return z.name + '/' + z.driver + ' ' + z.stops.length; }).join(' · ') + ']'; }).join(' ') + ', ' + (Date.now() - t) + 'ms'); });
   t = Date.now(); var g = apiMap(m, {date: d.date, route: r.id, order: r.stops.map(function (s) { return s.id; }), lat: 31.85, lng: 34.75, z: 11}); out.push('מפה: ' + g.b.length + ' תווים, מתחילה ב-' + g.b.slice(0, 8) + ', מסלול: ' + g.road + ', ' + (Date.now() - t) + 'ms');
+  var w = r.stops.filter(function (s) { return s.lat; })[0]; t = Date.now(); g = apiMap(m, {date: d.date, route: r.id, order: r.stops.map(function (s) { return s.id; }), lat: w.lat, lng: w.lng, z: 17, w: 360, h: 640}); out.push('רחוב: ' + g.b.length + ' תווים, קטעים: ' + g.road + ', ' + (Date.now() - t) + 'ms');
   console.log(out.join('\n'));
 }
