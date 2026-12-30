@@ -12,7 +12,7 @@ function doPost(e) {
   var out;
   try {
     var r = JSON.parse(e.postData.contents), q = r.q || {};
-    var F = {data: apiData, plan: apiPlan, mark: apiMark, ready: apiReady, extra: apiExtra, move: apiMove, route: apiRoute, cust: apiCust, set: apiSet, file: apiFile, mail: apiMail, map: apiMap, home: apiHome};
+    var F = {data: apiData, plan: apiPlan, mark: apiMark, ready: apiReady, extra: apiExtra, order: apiOrder, move: apiMove, route: apiRoute, cust: apiCust, set: apiSet, file: apiFile, mail: apiMail, map: apiMap, home: apiHome};
     if (r.f === 'login') out = {ok: apiLogin(q)};
     else if (F.hasOwnProperty(r.f)) out = {ok: F[r.f](who(r.t), q)};
     else throw new Error('בקשה לא מוכרת.');
@@ -115,14 +115,21 @@ function saveDay(d) {
 }
 function editDay(date, f) { locked(function () { var r = days().filter(function (x) { return x.d === date; })[0]; if (!r) throw new Error('היום לא נמצא.'); var e = parse(r.ed, {}); f(e, parse(r.js, {})); fill('ימים', r.row, {'שינויים': JSON.stringify(e)}); }); }
 function routesOf(d) { var o = d.edits.route || {}; return d.routes.map(function (r) { var x = o[r.id] || {}; return {id: r.id, name: x.name || r.name || 'קו ' + r.id, driver: x.driver || r.driver, car: x.car === undefined ? r.car : x.car}; }); }
-function stopsOf(d) {
-  var mv = d.edits.move || {}, out = d.stops.map(function (s) { return {id: s.id, route: mv[s.id] || s.route, seq: s.seq, cust: s.cust, name: s.name, items: s.items.map(function (i) { return i.slice(); })}; });
+function stopsOf(d, all) { // הקובץ, מעליו שינויי המנהל, ומעליהם ההזמנות הנוספות. הזמנה שבוטלה לא מוצגת
+  var mv = d.edits.move || {}, fx = d.edits.fix || {}, out = d.stops.map(function (s) {
+    var o = {id: s.id, route: mv[s.id] || s.route, seq: s.seq, cust: s.cust, name: s.name, items: s.items.map(function (i) { return i.slice(); })}, f = fx[s.id] || {};
+    Object.keys(f).forEach(function (c) { // שינוי תקף כל עוד הכמות בקובץ לא השתנתה מאז
+      var h = o.items.filter(function (i) { return i[0] === c; })[0], q = h ? h[1] : 0; if (q !== f[c][0] || q === f[c][1]) return;
+      if (h) h[1] = f[c][1]; else o.items.push([c, f[c][1]]); (o.was = o.was || {})[c] = q;
+    });
+    o.items = o.items.filter(function (i) { return i[1]; }); return o;
+  });
   (d.edits.extra || []).forEach(function (x) {
     var o = out.filter(function (s) { return s.cust === x.cust && s.route === x.route; })[0];
-    if (o) { x.items.forEach(function (i) { var h = o.items.filter(function (y) { return y[0] === i[0]; })[0]; if (h) h[1] += i[1]; else o.items.push(i.slice()); }); o.plus = (o.plus || []).concat(x.id); }
+    if (o) { x.items.forEach(function (i) { var h = o.items.filter(function (y) { return y[0] === i[0]; })[0]; if (h) h[1] += i[1]; else o.items.push(i.slice()); if (o.was && o.was[i[0]] !== undefined) o.was[i[0]] += i[1]; }); o.plus = (o.plus || []).concat(x.id); }
     else out.push({id: x.id, route: x.route, seq: 900, cust: x.cust, name: x.name, items: x.items.map(function (i) { return i.slice(); }), plus: [x.id], own: 1});
   });
-  return out;
+  return all ? out : out.filter(function (s) { return s.items.length; });
 }
 function sig(ss) { var h = 7, t = ss.map(function (s) { return s.id + ':' + s.items.map(function (i) { return i.join('x'); }).join(); }).sort().join('|'); for (var i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return String(h); }
 
@@ -266,10 +273,11 @@ function pack(u, d, X) { // מה שהמשתמש הזה רשאי לראות מה�
     if (u.role === 'w' && p.sent && p.sig !== g) o.changed = true;
     o.stops = l.map(function (s) {
       s.items.forEach(function (i) { used[i[0]] = 1; });
-      if (u.role === 'w') return {id: s.id, name: s.name, items: s.items, plus: s.plus};
+      if (u.role === 'w') return {id: s.id, name: s.name, items: s.items, plus: s.plus, was: s.was};
       var c = X.C[s.cust] || {}, h = X.H[s.cust], m = M[s.id]; if (m) delete m.row;
-      return {id: s.id, cust: s.cust, name: s.name, items: s.items, plus: s.plus, own: s.own, addr: c.ok ? c.addr : '', city: c.ok ? c.city : '', lat: c.ok || c.src === 'ידני' ? c.lat || 0 : 0, lng: c.ok || c.src === 'ידני' ? c.lng || 0 : 0, from: c.from || '', to: c.to || '', svc: c.svc || h || S.svc, tel: c.tel || '', m: m};
+      return {id: s.id, cust: s.cust, name: s.name, items: s.items, plus: s.plus, was: s.was, own: s.own, addr: c.ok ? c.addr : '', city: c.ok ? c.city : '', lat: c.ok || c.src === 'ידני' ? c.lat || 0 : 0, lng: c.ok || c.src === 'ידני' ? c.lng || 0 : 0, from: c.from || '', to: c.to || '', svc: c.svc || h || S.svc, tel: c.tel || '', m: m};
     });
+    if (u.m) o.off = stopsOf(d, true).filter(function (s) { return s.route === r.id && !s.items.length; }).map(function (s) { return {id: s.id, name: s.name}; });
     if (u.role !== 'w') { // רק מקטעים בין נקודות של הקו הזה
       o.home = homeOf(r.driver, X.W); var pts = {}; pts[pt([S.lat, S.lng])] = 1; if (o.home) pts[pt([o.home.lat, o.home.lng])] = 1; o.stops.forEach(function (s) { if (s.lat) pts[pt([s.lat, s.lng])] = 1; });
       o.legs = {}; Object.keys(X.L).forEach(function (k) { var a = k.split('>'); if (pts[a[0]] && pts[a[1]]) o.legs[k] = X.L[k]; });
@@ -379,6 +387,34 @@ function apiExtra(u, q) {
     if (e.extra.some(function (y) { return y.id === id; })) return; // נשלח פעמיים
     var it = (q.items || []).filter(function (i) { return ok[i[0]] && +i[1] > 0; }).map(function (i) { return [String(i[0]), +i[1]]; }); if (!it.length) throw new Error('חסר מוצר עם כמות.');
     e.extra.push({id: id, cust: c, name: C[c].name, route: String(q.route), items: it, at: now()});
+  });
+  return apiData(u, q);
+}
+function apiOrder(u, q) { // שינוי כמויות בהזמנה אחת. items: [מוצר, כמות חדשה, הכמות שהוצגה למנהל]
+  need(u, 'm'); var id = String(q.stop), m = marks(isDate(q.date))[id]; if (m && m.st) throw new Error('הנקודה הזאת כבר טופלה, ולכן אי אפשר לשנות את ההזמנה.');
+  editDay(q.date, function (e, d) {
+    d.edits = e; var s = stopsOf(d, true).filter(function (x) { return x.id === id; })[0]; if (!s) throw new Error('ההזמנה לא נמצאה. רעננו ונסו שוב.');
+    if (q.reset) { if (e.fix) delete e.fix[id]; return; }
+    var ok = {}, now1 = {}, want = {}; (d.all || d.products).forEach(function (p) { ok[p.c] = 1; }); s.items.forEach(function (i) { now1[i[0]] = want[i[0]] = i[1]; });
+    (Array.isArray(q.items) ? q.items : []).forEach(function (i) {
+      var c = String(i[0]), n = Math.round(+i[1] * 100) / 100; if (!ok[c] || !(n >= 0 && n < 100000)) throw new Error('כמות או מוצר לא תקינים.');
+      if ((now1[c] || 0) !== (+i[2] || 0)) throw new Error('ההזמנה השתנתה בינתיים. סוגרים ופותחים אותה שוב.');
+      want[c] = n;
+    });
+    e.extra = e.extra || []; var mine = s.plus || [];
+    if (s.own) { // הזמנה שכולה תוספת של המנהל: מעדכנים אותה עצמה
+      var it = Object.keys(want).filter(function (c) { return want[c]; }).map(function (c) { return [c, want[c]]; });
+      e.extra = e.extra.filter(function (x) { if (mine.indexOf(x.id) < 0) return true; if (x.id !== id || !it.length) return false; x.items = it; return true; }); return;
+    }
+    var file = {}; d.stops.filter(function (x) { return x.id === id; })[0].items.forEach(function (i) { file[i[0]] = i[1]; });
+    var fix = (e.fix = e.fix || {})[id] || {};
+    Object.keys(want).forEach(function (c) {
+      if (want[c] === (now1[c] || 0)) return; var left = want[c]; // קודם מהתוספות, והיתר על כמות הקובץ
+      e.extra.forEach(function (x) { if (mine.indexOf(x.id) >= 0) x.items.forEach(function (i) { if (i[0] === c) { i[1] = Math.min(i[1], left); left = Math.round((left - i[1]) * 100) / 100; } }); });
+      if (left === (file[c] || 0)) delete fix[c]; else fix[c] = [file[c] || 0, left];
+    });
+    e.extra = e.extra.filter(function (x) { if (mine.indexOf(x.id) < 0) return true; x.items = x.items.filter(function (i) { return i[1]; }); return x.items.length; });
+    if (Object.keys(fix).length) e.fix[id] = fix; else delete e.fix[id];
   });
   return apiData(u, q);
 }
